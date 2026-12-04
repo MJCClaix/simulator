@@ -4,6 +4,7 @@ import time
 
 import cv2
 import mujoco.viewer
+import numpy as np
 import softcam
 from pydantic.dataclasses import dataclass
 from screeninfo import screeninfo
@@ -81,6 +82,17 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
     return sim_model, sim_data
 
 
+def add_noise(image: np.ndarray) -> np.ndarray:
+    image = image.astype(np.float32)
+    noise = np.random.normal(0, 5, image.shape)
+    noisy_image = image + noise
+    return np.clip(noisy_image, 0, 255).astype(np.uint8)
+
+
+def add_blur(image: np.ndarray) -> np.ndarray:
+    return cv2.GaussianBlur(image, (3, 3), sigmaX=0.5)
+
+
 def camera_loop(sim_model: mujoco.MjModel, sim_data: mujoco.MjData, lock: threading.Lock, stop_event: threading.Event) -> None:
     """Rend la caméra du robot à CAMERA_FPS dans un thread dédié et envoie les images à softcam
 
@@ -105,7 +117,9 @@ def camera_loop(sim_model: mujoco.MjModel, sim_data: mujoco.MjData, lock: thread
             # softcam attend une image BGR de la taille exacte de la caméra
             image_bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
             image_bgr_resized = cv2.resize(image_bgr, (CAMERA_WIDTH, CAMERA_HEIGHT))
-            camera.send_frame(image_bgr_resized)
+            noisy_image = add_noise(image_bgr_resized)
+            blurred_image = add_blur(noisy_image)
+            camera.send_frame(blurred_image)
 
             # Attente jusqu'à la prochaine image, interrompue immédiatement si on demande l'arrêt
             remaining = period - (time.perf_counter() - frame_start)
