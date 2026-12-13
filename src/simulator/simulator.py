@@ -22,6 +22,8 @@ from simulator.specs.scene_parameters import SceneParameters
 # Résolution et fréquence de la caméra virtuelle softcam (Full HD)
 CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
+SIM_CAMERA_WIDTH = screeninfo.get_monitors()[0].width
+SIM_CAMERA_HEIGHT = round(CAMERA_HEIGHT * SIM_CAMERA_WIDTH / CAMERA_WIDTH)
 CAMERA_FPS = 30
 # Fréquence de rafraîchissement de la fenêtre 3D (au-delà, aucun gain visuel)
 VIEWER_FPS = 60
@@ -45,8 +47,8 @@ def load_resources() -> SimulatorResources:
 
 def configure_camera_renderer(sim_spec: mujoco.MjSpec) -> tuple[int, int]:
     """ Configure le rendu de la caméra du robot en Full HD, dimensions attendues par la caméra virtuelle"""
-    sim_spec.visual.global_.offwidth = CAMERA_WIDTH
-    sim_spec.visual.global_.offheight = CAMERA_HEIGHT
+    sim_spec.visual.global_.offwidth = SIM_CAMERA_WIDTH
+    sim_spec.visual.global_.offheight = SIM_CAMERA_HEIGHT
 
     return CAMERA_WIDTH, CAMERA_HEIGHT
 
@@ -85,9 +87,7 @@ def camera_loop(sim_model: mujoco.MjModel, sim_data: mujoco.MjData, lock: thread
     Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce thread (contexte OpenGL lié au thread).
     L'état physique est copié sous verrou, puis le rendu se fait hors verrou pour ne pas bloquer la physique.
     """
-    sim_camera_width = screeninfo.get_monitors()[0].width
-    sim_camera_height = round(CAMERA_HEIGHT * sim_camera_width / CAMERA_WIDTH)
-    renderer = mujoco.Renderer(sim_model, height=sim_camera_height, width=sim_camera_width)
+    renderer = mujoco.Renderer(sim_model, height=SIM_CAMERA_HEIGHT, width=SIM_CAMERA_WIDTH)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
     period = 1 / CAMERA_FPS
     snapshot = mujoco.MjData(sim_model)
