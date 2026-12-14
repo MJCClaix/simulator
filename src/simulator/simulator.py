@@ -1,8 +1,12 @@
 import json
-import threading
+import multiprocessing as mp
 import time
+from multiprocessing import shared_memory
+from multiprocessing.synchronize import Event as MpEvent
+from multiprocessing.synchronize import Lock as MpLock
 
 import cv2
+import mujoco
 import mujoco.viewer
 import numpy as np
 import softcam
@@ -26,9 +30,11 @@ CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
 SIM_CAMERA_WIDTH = screeninfo.get_monitors()[0].width
 SIM_CAMERA_HEIGHT = round(CAMERA_HEIGHT * SIM_CAMERA_WIDTH / CAMERA_WIDTH)
-CAMERA_FPS = 60
+CAMERA_FPS = 30
 # Fréquence de rafraîchissement de la fenêtre 3D (au-delà, aucun gain visuel)
 VIEWER_FPS = 60
+# Composantes de l'état physique partagées entre le processus principal et le processus caméra
+STATE_SIGNATURE = int(mujoco.mjtState.mjSTATE_FULLPHYSICS)
 
 
 @dataclass
@@ -112,23 +118,41 @@ def add_blur(image: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(image, (3, 3), sigmaX=0.5)
 
 
-def camera_loop(sim_model: mujoco.MjModel, sim_data: mujoco.MjData, lock: threading.Lock, stop_event: threading.Event) -> None:
-    """Rend la caméra du robot à CAMERA_FPS dans un thread dédié et envoie les images à softcam
+def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData]:
+    """ Charge les ressources, construit le modèle MuJoCo et applique la configuration des collisions"""
+    model, data = build_simulator_model(load_resources())
+    configure_collisions(model)
+    return model, data
 
-    Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce thread (contexte OpenGL lié au thread).
-    L'état physique est copié sous verrou, puis le rendu se fait hors verrou pour ne pas bloquer la physique.
+
+def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop_event: MpEvent) -> None:
+    """Rend la caméra du robot à CAMERA_FPS dans un processus dédié et envoie les images à softcam
+
+    Le modèle MuJoCo est reconstruit dans ce processus. L'état physique est lu depuis la mémoire partagée
+    sous verrou, puis le rendu se fait hors verrou pour ne pas bloquer la physique.
+    Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce processus (contexte OpenGL lié au processus).
     """
+    sim_model, _ = prepare_simulator()
     renderer = mujoco.Renderer(sim_model, height=SIM_CAMERA_HEIGHT, width=SIM_CAMERA_WIDTH)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
     period = 1 / CAMERA_FPS
     snapshot = mujoco.MjData(sim_model)
+    local_state = np.empty(state_size, dtype=np.float64)
+
+    shared_memory_block = shared_memory.SharedMemory(name=state_shm_name)
+    shared_state = np.ndarray((state_size,), dtype=np.float64, buffer=shared_memory_block.buf)
 
     try:
         while not stop_event.is_set():
             frame_start = time.perf_counter()
 
             with lock:
-                mujoco.mj_copyData(snapshot, sim_model, sim_data)
+                np.copyto(local_state, shared_state)
+
+            # Calcul des poses (corps, géométries et caméras) à partir de l'état physique copié
+            mujoco.mj_setState(sim_model, snapshot, local_state, STATE_SIGNATURE)
+            mujoco.mj_kinematics(sim_model, snapshot)
+            mujoco.mj_camlight(sim_model, snapshot)
 
             renderer.update_scene(snapshot, camera="camera")
             image = renderer.render()
@@ -146,31 +170,39 @@ def camera_loop(sim_model: mujoco.MjModel, sim_data: mujoco.MjData, lock: thread
                 stop_event.wait(remaining)
 
     finally:
+        # La vue numpy doit être libérée avant de fermer la mémoire partagée
+        del shared_state
+        shared_memory_block.close()
         renderer.close()
         camera.delete()
 
 
 def main():
-    simulator_resources = load_resources()
+    sim_model, sim_data = prepare_simulator()
 
-    sim_model, sim_data = build_simulator_model(simulator_resources)
+    state_size = mujoco.mj_stateSize(sim_model, STATE_SIGNATURE)
+    shared_memory_block = shared_memory.SharedMemory(create=True, size=state_size * np.dtype(np.float64).itemsize)
+    shared_state = np.ndarray((state_size,), dtype=np.float64, buffer=shared_memory_block.buf)
 
-    configure_collisions(sim_model)
-
-    lock = threading.Lock()
-    stop_event = threading.Event()
-    camera_thread = threading.Thread(
-        target=camera_loop,
-        args=(sim_model, sim_data, lock, stop_event),
+    # Contexte spawn : le processus caméra démarre proprement, sans hériter du contexte OpenGL du viewer
+    mp_context = mp.get_context("spawn")
+    lock = mp_context.Lock()
+    stop_event = mp_context.Event()
+    camera_process = mp_context.Process(
+        target=camera_process_main,
+        args=(shared_memory_block.name, state_size, lock, stop_event),
         daemon=True,
     )
+
+    # État initial publié avant le démarrage du processus caméra
+    mujoco.mj_getState(sim_model, sim_data, shared_state, STATE_SIGNATURE)
 
     viewer_period = 1 / VIEWER_FPS
     last_sync = 0.0
 
     try:
         with mujoco.viewer.launch_passive(sim_model, sim_data) as viewer:
-            camera_thread.start()
+            camera_process.start()
             start_time = time.time()
 
             while viewer.is_running():
@@ -184,8 +216,9 @@ def main():
                         sim_data.ctrl[2] = 0.5
                         sim_data.ctrl[3] = -0.5
 
-                    # Simulation physique
+                    # Simulation physique puis publication de l'état pour le processus caméra
                     mujoco.mj_step(sim_model, sim_data)
+                    mujoco.mj_getState(sim_model, sim_data, shared_state, STATE_SIGNATURE)
 
                 # Synchronisation du viewer 3D, limitée à VIEWER_FPS
                 if step_start - last_sync >= viewer_period:
@@ -199,8 +232,13 @@ def main():
 
     finally:
         stop_event.set()
-        if camera_thread.is_alive():
-            camera_thread.join()
+        if camera_process.is_alive():
+            camera_process.join(timeout=5)
+            if camera_process.is_alive():
+                camera_process.terminate()
+        del shared_state
+        shared_memory_block.close()
+        shared_memory_block.unlink()
 
 if __name__ == "__main__":
     main()
