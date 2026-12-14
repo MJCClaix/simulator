@@ -6,6 +6,7 @@ import cv2
 import mujoco.viewer
 import numpy as np
 import softcam
+from numba import njit, prange
 from pydantic.dataclasses import dataclass
 from screeninfo import screeninfo
 
@@ -25,7 +26,7 @@ CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
 SIM_CAMERA_WIDTH = screeninfo.get_monitors()[0].width
 SIM_CAMERA_HEIGHT = round(CAMERA_HEIGHT * SIM_CAMERA_WIDTH / CAMERA_WIDTH)
-CAMERA_FPS = 30
+CAMERA_FPS = 60
 # Fréquence de rafraîchissement de la fenêtre 3D (au-delà, aucun gain visuel)
 VIEWER_FPS = 60
 
@@ -82,11 +83,29 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
     return sim_model, sim_data
 
 
+@njit(parallel=True, cache=True)
+def _add_noise_kernel(image: np.ndarray, sigma: float) -> np.ndarray:
+    """Ajoute un bruit gaussien en parallèle (prange) : un tirage par bloc 2x2, partagé entre les canaux"""
+    height, width, channels = image.shape
+    blocks_h = (height + 1) // 2
+    blocks_w = (width + 1) // 2
+    noise = np.empty((blocks_h, blocks_w))
+    for by in prange(blocks_h):
+        for bx in range(blocks_w):
+            noise[by, bx] = np.random.normal(0.0, sigma)
+
+    result = np.empty(image.shape, dtype=np.uint8)
+    for y in prange(height):
+        for x in range(width):
+            n = noise[y // 2, x // 2]
+            for c in range(channels):
+                value = image[y, x, c] + n
+                result[y, x, c] = min(max(value, 0.0), 255.0)
+    return result
+
+
 def add_noise(image: np.ndarray) -> np.ndarray:
-    image = image.astype(np.float32)
-    noise = np.random.normal(0, 5, image.shape)
-    noisy_image = image + noise
-    return np.clip(noisy_image, 0, 255).astype(np.uint8)
+    return _add_noise_kernel(image, 5.0)
 
 
 def add_blur(image: np.ndarray) -> np.ndarray:
