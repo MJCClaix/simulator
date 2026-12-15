@@ -12,7 +12,6 @@ import numpy as np
 import softcam
 from numba import njit, prange
 from pydantic.dataclasses import dataclass
-from screeninfo import screeninfo
 
 from simulator.paths import (
     robot_specs_file_path,
@@ -28,8 +27,6 @@ from simulator.specs.scene_parameters import SceneParameters
 # Résolution et fréquence de la caméra virtuelle softcam (Full HD)
 CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
-SIM_CAMERA_WIDTH = screeninfo.get_monitors()[0].width
-SIM_CAMERA_HEIGHT = round(CAMERA_HEIGHT * SIM_CAMERA_WIDTH / CAMERA_WIDTH)
 CAMERA_FPS = 30
 # Fréquence de rafraîchissement de la fenêtre 3D (au-delà, aucun gain visuel)
 VIEWER_FPS = 60
@@ -55,8 +52,8 @@ def load_resources() -> SimulatorResources:
 
 def configure_camera_renderer(sim_spec: mujoco.MjSpec) -> tuple[int, int]:
     """ Configure le rendu de la caméra du robot en Full HD, dimensions attendues par la caméra virtuelle"""
-    sim_spec.visual.global_.offwidth = SIM_CAMERA_WIDTH
-    sim_spec.visual.global_.offheight = SIM_CAMERA_HEIGHT
+    sim_spec.visual.global_.offwidth = CAMERA_WIDTH
+    sim_spec.visual.global_.offheight = CAMERA_HEIGHT
 
     return CAMERA_WIDTH, CAMERA_HEIGHT
 
@@ -111,11 +108,11 @@ def _add_noise_kernel(image: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def add_noise(image: np.ndarray) -> np.ndarray:
-    return _add_noise_kernel(image, 5.0)
+    return _add_noise_kernel(image, 2.0)
 
 
 def add_blur(image: np.ndarray) -> np.ndarray:
-    return cv2.GaussianBlur(image, (3, 3), sigmaX=0.5)
+    return cv2.GaussianBlur(image, (3, 3), sigmaX=0.2)
 
 
 def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData]:
@@ -133,7 +130,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
     Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce processus (contexte OpenGL lié au processus).
     """
     sim_model, _ = prepare_simulator()
-    renderer = mujoco.Renderer(sim_model, height=SIM_CAMERA_HEIGHT, width=SIM_CAMERA_WIDTH)
+    renderer = mujoco.Renderer(sim_model, height=CAMERA_HEIGHT, width=CAMERA_WIDTH)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
     period = 1 / CAMERA_FPS
     snapshot = mujoco.MjData(sim_model)
@@ -159,8 +156,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
 
             # softcam attend une image BGR de la taille exacte de la caméra
             image_bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-            image_bgr_resized = cv2.resize(image_bgr, (CAMERA_WIDTH, CAMERA_HEIGHT))
-            noisy_image = add_noise(image_bgr_resized)
+            noisy_image = add_noise(image_bgr)
             blurred_image = add_blur(noisy_image)
             camera.send_frame(blurred_image)
 

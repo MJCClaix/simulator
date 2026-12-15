@@ -23,7 +23,6 @@ dependencies = [
     "cadquery-ocp>=8.0.1.1.0",
     "mujoco>=3.16.0",
     "opencv-python>=5.1.0.95",
-    "screeninfo>=0.8.1",
     "softcam-windows; sys_platform == 'win32' and python_version == '3.14'",
 ]
 
