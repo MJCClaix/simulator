@@ -1,5 +1,6 @@
 import json
 import multiprocessing as mp
+import random
 import time
 from multiprocessing import shared_memory
 from multiprocessing.synchronize import Event as MpEvent
@@ -32,6 +33,9 @@ CAMERA_FPS = 30
 VIEWER_FPS = 60
 # Composantes de l'état physique partagées entre le processus principal et le processus caméra
 STATE_SIGNATURE = int(mujoco.mjtState.mjSTATE_FULLPHYSICS)
+# Écart-type du bruit de la caméra (niveaux 0-255) et nombre de motifs de bruit pré-générés
+NOISE_SIGMA = 2.0
+NOISE_BANK_SIZE = 16
 
 
 @dataclass
@@ -86,29 +90,24 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
     return sim_model, sim_data
 
 
-@njit(parallel=True, cache=True)
-def _add_noise_kernel(image: np.ndarray, sigma: float) -> np.ndarray:
-    """Ajoute un bruit gaussien en parallèle (prange) : un tirage par bloc 2x2, partagé entre les canaux"""
-    height, width, channels = image.shape
+def build_noise_bank(count: int, height: int, width: int) -> np.ndarray:
+    """Pré-génère `count` motifs de bruit gaussien en int16, un tirage par bloc 2x2 partagé entre les canaux"""
     blocks_h = (height + 1) // 2
     blocks_w = (width + 1) // 2
-    noise = np.empty((blocks_h, blocks_w))
-    for by in prange(blocks_h):
-        for bx in range(blocks_w):
-            noise[by, bx] = np.random.normal(0.0, sigma)
+    return np.rint(np.random.normal(0.0, NOISE_SIGMA, size=(count, blocks_h, blocks_w))).astype(np.int16)
 
-    result = np.empty(image.shape, dtype=np.uint8)
+
+@njit(parallel=True, cache=True)
+def _noisy_bgr_kernel(image_rgb: np.ndarray, noise_bank: np.ndarray, noise_index: int, output: np.ndarray) -> None:
+    """Convertit RGB en BGR et ajoute le bruit pré-généré en parallèle (prange), dans `output` sans tableau temporaire"""
+    height, width, channels = image_rgb.shape
+    noise = noise_bank[noise_index]
     for y in prange(height):
         for x in range(width):
             n = noise[y // 2, x // 2]
             for c in range(channels):
-                value = image[y, x, c] + n
-                result[y, x, c] = min(max(value, 0.0), 255.0)
-    return result
-
-
-def add_noise(image: np.ndarray) -> np.ndarray:
-    return _add_noise_kernel(image, 2.0)
+                value = np.int16(image_rgb[y, x, channels - 1 - c]) + n
+                output[y, x, c] = min(max(value, 0), 255)
 
 
 def add_blur(image: np.ndarray) -> np.ndarray:
@@ -136,6 +135,9 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
     snapshot = mujoco.MjData(sim_model)
     local_state = np.empty(state_size, dtype=np.float64)
 
+    noise_bank = build_noise_bank(NOISE_BANK_SIZE, CAMERA_HEIGHT, CAMERA_WIDTH)
+    noisy_bgr = np.empty((CAMERA_HEIGHT, CAMERA_WIDTH, 3), dtype=np.uint8)
+
     shared_memory_block = shared_memory.SharedMemory(name=state_shm_name)
     shared_state = np.ndarray((state_size,), dtype=np.float64, buffer=shared_memory_block.buf)
 
@@ -155,9 +157,8 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
             image = renderer.render()
 
             # softcam attend une image BGR de la taille exacte de la caméra
-            image_bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
-            noisy_image = add_noise(image_bgr)
-            blurred_image = add_blur(noisy_image)
+            _noisy_bgr_kernel(image, noise_bank, random.randint(0, NOISE_BANK_SIZE - 1), noisy_bgr)
+            blurred_image = add_blur(noisy_bgr)
             camera.send_frame(blurred_image)
 
             # Attente jusqu'à la prochaine image, interrompue immédiatement si on demande l'arrêt
