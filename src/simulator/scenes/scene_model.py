@@ -91,8 +91,8 @@ class SceneModel:
 
         self.sim_spec.worldbody.add_camera(
             name="camera",
-            pos=[0, self.scene_parameters.height / 2 + 0.04, 1],
-            euler=[-30, 0, 180],
+            pos=[0, self.scene_parameters.height / 2 + 0.04, 1.2],
+            euler=[-25, 0, 180],
             fovy=88.51
         )
 

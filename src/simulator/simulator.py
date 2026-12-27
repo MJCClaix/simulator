@@ -34,7 +34,7 @@ VIEWER_FPS = 60
 # Composantes de l'état physique partagées entre le processus principal et le processus caméra
 STATE_SIGNATURE = int(mujoco.mjtState.mjSTATE_FULLPHYSICS)
 # Écart-type du bruit de la caméra (niveaux 0-255) et nombre de motifs de bruit pré-générés
-NOISE_SIGMA = 2.0
+NOISE_SIGMA = 4.0
 NOISE_BANK_SIZE = 16
 
 
