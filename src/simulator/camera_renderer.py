@@ -27,7 +27,7 @@ class CameraRenderer:
     """Rendu hors écran d'une caméra du modèle avec MJRF (Filament), réglé pour la vitesse
 
     Les ombres, reflets, ciel, brume, lumière de caméra et post-traitement sont désactivés. L'anticrénelage suit
-    `visual.quality.offsamples`. La lecture en RGBA est nettement plus rapide qu'en RGB.
+    le réglage visual.quality.offsamples du modèle. La lecture en RGBA est nettement plus rapide qu'en RGB.
     Le contexte graphique est lié au thread qui crée l'objet.
     """
 

@@ -42,7 +42,7 @@ class Robot2026(RobotModelBase):
         """Attache le robot à la scène, avec un préfixe de noms et un joint libre sur le châssis"""
         frame = sim_spec.worldbody.add_frame(pos=[0, 0, 0.05], quat=[1, 0, 0, 0])
         sim_spec.attach(robot_spec, frame=frame, prefix="robot/")
-        sim_spec.body("robot/base_link").add_freejoint()  # le châssis peut bouger sur le sol
+        sim_spec.body("robot/base_link").add_freejoint()  # châssis libre de bouger sur le sol
 
     @staticmethod
     def _add_aruco_marker(sim_spec: mujoco.MjSpec) -> None:
@@ -60,7 +60,7 @@ class Robot2026(RobotModelBase):
 
     @staticmethod
     def _convert_rollers_to_ellipsoids(sim_spec: mujoco.MjSpec) -> None:
-        """Les rouleaux deviennent des ellipsoides : demi-axes x et y = rayon, demi-axe z = demi-longueur"""
+        """Les rouleaux deviennent des ellipsoïdes (rayon en x et y, demi-longueur en z)."""
         for body in sim_spec.bodies:
             if body.name.startswith("robot/") and "roller" in body.name:
                 for geom in body.geoms:
@@ -76,8 +76,8 @@ class Robot2026(RobotModelBase):
         for hub_name in WHEEL_HUBS:
             rollers = [roller.name for roller in sim_spec.body(f"robot/{hub_name}").bodies]
             for i, roller_name in enumerate(rollers):
-                neighbour_name = rollers[(i + 1) % len(rollers)]
-                sim_spec.add_exclude(name=f"{roller_name}_{neighbour_name}_excl", bodyname1=roller_name, bodyname2=neighbour_name)
+                neighbor_name = rollers[(i + 1) % len(rollers)]
+                sim_spec.add_exclude(name=f"{roller_name}_{neighbor_name}_excl", bodyname1=roller_name, bodyname2=neighbor_name)
 
         # Rouleaux et châssis (le cylindre de collision du châssis les recouvre)
         for body in sim_spec.bodies:
@@ -101,7 +101,7 @@ class Robot2026(RobotModelBase):
         damping = max_torque / max_speed
         frictionloss = max_torque * motors.dead_zone
 
-        wheel_joint = hub.first_joint()  # joint de roue déjà défini dans le URDF
+        wheel_joint = hub.first_joint()  # le URDF définit déjà le joint de la roue
         wheel_joint.damping = [damping, 0, 0]
         wheel_joint.armature = armature
         wheel_joint.frictionloss = frictionloss

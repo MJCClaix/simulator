@@ -88,7 +88,7 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
 
 
 def build_noise_bank(count: int, height: int, width: int) -> np.ndarray:
-    """Pré-génère `count` motifs de bruit gaussien en int16, un tirage par bloc 2x2 partagé entre les canaux"""
+    """Pré-génère `count` motifs de bruit gaussien en int16, avec un tirage par bloc 2x2 partagé entre les canaux."""
     blocks_h = (height + 1) // 2
     blocks_w = (width + 1) // 2
     return np.rint(np.random.normal(0.0, NOISE_SIGMA, size=(count, blocks_h, blocks_w))).astype(np.int16)
