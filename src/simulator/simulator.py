@@ -14,6 +14,7 @@ import softcam
 from numba import njit, prange
 from pydantic.dataclasses import dataclass
 
+from simulator.camera_renderer import CameraRenderer, configure_filament
 from simulator.paths import (
     robot_specs_file_path,
     robot_urdf_path,
@@ -29,13 +30,16 @@ from simulator.specs.scene_parameters import SceneParameters
 CAMERA_WIDTH = 1920
 CAMERA_HEIGHT = 1080
 CAMERA_FPS = 30
-# Fréquence de rafraîchissement de la fenêtre 3D (au-delà, aucun gain visuel)
-VIEWER_FPS = 60
+# Fréquence et résolution des ombres de la fenêtre 3D, réduites pour laisser le GPU à la caméra
+VIEWER_FPS = 30
+VIEWER_SHADOW_SIZE = 1024
 # Composantes de l'état physique partagées entre le processus principal et le processus caméra
 STATE_SIGNATURE = int(mujoco.mjtState.mjSTATE_FULLPHYSICS)
 # Écart-type du bruit de la caméra (niveaux 0-255) et nombre de motifs de bruit pré-générés
 NOISE_SIGMA = 4.0
 NOISE_BANK_SIZE = 16
+# Écart-type du flou de la caméra, en pixels
+BLUR_SIGMA = 0.5
 
 
 @dataclass
@@ -54,14 +58,6 @@ def load_resources() -> SimulatorResources:
     return SimulatorResources(robot_specs=robot_specs, scene_parameters=scene_parameters)
 
 
-def configure_camera_renderer(sim_spec: mujoco.MjSpec) -> tuple[int, int]:
-    """ Configure le rendu de la caméra du robot en Full HD, dimensions attendues par la caméra virtuelle"""
-    sim_spec.visual.global_.offwidth = CAMERA_WIDTH
-    sim_spec.visual.global_.offheight = CAMERA_HEIGHT
-
-    return CAMERA_WIDTH, CAMERA_HEIGHT
-
-
 def configure_collisions(model: mujoco.MjModel):
     """ Déplace les collisions du robot vers le groupe 3"""
     for geom_id in range(model.ngeom):
@@ -78,7 +74,8 @@ def configure_collisions(model: mujoco.MjModel):
 def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujoco.MjModel, mujoco.MjData]:
     sim_spec = mujoco.MjSpec()
 
-    configure_camera_renderer(sim_spec)
+    sim_spec.visual.quality.shadowsize = VIEWER_SHADOW_SIZE
+    configure_filament(sim_spec)
 
     scene = SceneModel(sim_spec, simulator_resources.scene_parameters, textures_folder_path)
     robot = Robot2026(robot_urdf_path, simulator_resources.robot_specs)
@@ -98,20 +95,20 @@ def build_noise_bank(count: int, height: int, width: int) -> np.ndarray:
 
 
 @njit(parallel=True, cache=True)
-def _noisy_bgr_kernel(image_rgb: np.ndarray, noise_bank: np.ndarray, noise_index: int, output: np.ndarray) -> None:
-    """Convertit RGB en BGR et ajoute le bruit pré-généré en parallèle (prange), dans `output` sans tableau temporaire"""
-    height, width, channels = image_rgb.shape
+def _noisy_bgr_kernel(image_rgba: np.ndarray, noise_bank: np.ndarray, noise_index: int, output: np.ndarray) -> None:
+    """Convertit RGBA en BGR et ajoute le bruit pré-généré en parallèle (prange), dans `output` sans tableau temporaire"""
+    height, width, channels = output.shape
     noise = noise_bank[noise_index]
     for y in prange(height):
         for x in range(width):
             n = noise[y // 2, x // 2]
             for c in range(channels):
-                value = np.int16(image_rgb[y, x, channels - 1 - c]) + n
+                value = np.int16(image_rgba[y, x, channels - 1 - c]) + n
                 output[y, x, c] = min(max(value, 0), 255)
 
 
 def add_blur(image: np.ndarray) -> np.ndarray:
-    return cv2.GaussianBlur(image, (3, 3), sigmaX=0.2)
+    return cv2.GaussianBlur(image, (3, 3), sigmaX=BLUR_SIGMA)
 
 
 def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData]:
@@ -126,10 +123,10 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
 
     Le modèle MuJoCo est reconstruit dans ce processus. L'état physique est lu depuis la mémoire partagée
     sous verrou, puis le rendu se fait hors verrou pour ne pas bloquer la physique.
-    Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce processus (contexte OpenGL lié au processus).
+    Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce processus (contexte graphique lié au processus).
     """
     sim_model, _ = prepare_simulator()
-    renderer = mujoco.Renderer(sim_model, height=CAMERA_HEIGHT, width=CAMERA_WIDTH)
+    renderer = CameraRenderer(sim_model, "camera", CAMERA_WIDTH, CAMERA_HEIGHT)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
     period = 1 / CAMERA_FPS
     snapshot = mujoco.MjData(sim_model)
@@ -153,8 +150,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
             mujoco.mj_kinematics(sim_model, snapshot)
             mujoco.mj_camlight(sim_model, snapshot)
 
-            renderer.update_scene(snapshot, camera="camera")
-            image = renderer.render()
+            image = renderer.render(snapshot)
 
             # softcam attend une image BGR de la taille exacte de la caméra
             _noisy_bgr_kernel(image, noise_bank, random.randint(0, NOISE_BANK_SIZE - 1), noisy_bgr)

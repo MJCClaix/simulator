@@ -21,7 +21,7 @@ dependencies = [
     "ruff>=0.15.20",
     "black>=26.5.1",
     "cadquery-ocp>=8.0.1.1.0",
-    "mujoco>=3.16.0",
+    "mujoco>=4.0.1,<4.1.0",
     "opencv-python>=5.1.0.95",
     "softcam-windows; sys_platform == 'win32' and python_version == '3.14'",
 ]
