@@ -153,6 +153,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
             image = renderer.render(snapshot)
 
             # softcam attend une image BGR de la taille exacte de la caméra
+            # noinspection PyTypeChecker
             _noisy_bgr_kernel(image, noise_bank, random.randint(0, NOISE_BANK_SIZE - 1), noisy_bgr)
             blurred_image = add_blur(noisy_bgr)
             camera.send_frame(blurred_image)
@@ -210,6 +211,7 @@ def main():
                         sim_data.ctrl[3] = -0.5
 
                     # Simulation physique puis publication de l'état pour le processus caméra
+                    # noinspection PyArgumentList
                     mujoco.mj_step(sim_model, sim_data)
                     mujoco.mj_getState(sim_model, sim_data, shared_state, STATE_SIGNATURE)
 

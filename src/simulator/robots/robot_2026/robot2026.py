@@ -21,6 +21,7 @@ class Robot2026(RobotModelBase):
     @override
     def assemble(self, sim_spec: mujoco.MjSpec) -> mujoco.MjSpec:
         #TODO: masse du robot à corriger : le URDF donne 15.07 kg (châssis 12.91 kg, 4 hubs 1.99 kg, 36 rouleaux 0.16 kg), alors que robot2026.json indiquait 4 kg
+        # noinspection PyArgumentList
         robot_spec = mujoco.MjSpec.from_file(str(self.model_path))
         self._set_shell_mesh_inertia(robot_spec)
         self._attach_to_scene(sim_spec, robot_spec)

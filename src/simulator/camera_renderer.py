@@ -1,4 +1,6 @@
 import mujoco
+
+# noinspection PyUnresolvedReferences
 import mujoco.studio.window  # enregistre les ressources Filament, requis avant de créer le contexte
 import numpy as np
 from mujoco import mjrf
@@ -29,6 +31,7 @@ class CameraRenderer:
     Le contexte graphique est lié au thread qui crée l'objet.
     """
 
+    # noinspection PyUnresolvedReferences
     def __init__(self, model: mujoco.MjModel, camera_name: str, width: int, height: int) -> None:
         camera_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, camera_name)
         if camera_id == -1:
@@ -42,9 +45,9 @@ class CameraRenderer:
         # Vulkan est absent des paquets MuJoCo pour Windows : OpenGL est demandé explicitement
         context = mjrf.Context(mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.GRAPHICS_API_OPENGL))
         self._image = np.zeros((height, width, 4), dtype=np.uint8)
-        self._renderer: Renderer | None = Renderer(context)
+        self._renderer = Renderer(context)
         self._renderer.target("image", self._image, mjrf.PixelFormat.PIXEL_FORMAT_RGBA8)
-        self._model_scene: ModelScene | None = ModelScene(context, model, self._renderer.scene("scene"))
+        self._model_scene = ModelScene(context, model, self._renderer.scene("scene"))
         self._view = View(
             scene="scene",
             target="image",
@@ -58,9 +61,6 @@ class CameraRenderer:
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
         """Rend la caméra et renvoie l'image RGBA (tampon interne, réécrit à chaque appel)"""
-        if self._renderer is None or self._model_scene is None:
-            raise RuntimeError("render cannot be called after close.")
-
         self._model_scene.update(data)
         self._view.camera = mujoco.mjv_camera2GLCamera(self._model, data, self._camera)
         self._renderer.render([self._view])
@@ -68,5 +68,5 @@ class CameraRenderer:
 
     def close(self) -> None:
         """Libère les ressources graphiques : la scène du modèle avant le contexte qui la porte"""
-        self._model_scene = None
-        self._renderer = None
+        del self._model_scene
+        del self._renderer
