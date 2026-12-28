@@ -2,9 +2,14 @@ import random
 from pathlib import Path
 from typing import override
 
+import json5
 import mujoco
 
+from simulator.paths import robot_software_configs_path
+from simulator.robots.robot_2026.softwares.software2026 import Software2026
 from simulator.robots.robot_model import RobotModelBase
+from simulator.robots.softwares_base.software import SoftwareResources
+from simulator.robots.softwares_base.software_config import SoftwareConfig
 from simulator.specs.robot_specs import RobotSpecs
 
 WHEEL_HUBS = ["wheel1_hub", "wheel1_hub_2", "wheel2_hub", "wheel2_hub_2"]
@@ -17,6 +22,17 @@ class Robot2026(RobotModelBase):
         self.robot_specs = robot_specs
         # Générateur aléatoire des paramètres moteurs et frottements (injectable pour la reproductibilité)
         self.rng = rng if rng is not None else random.Random()
+
+    @override
+    def get_software(self) -> SoftwareResources:
+        with open(robot_software_configs_path) as f:
+            software_config = SoftwareConfig(**json5.load(f))
+
+        motors_speeds = [0.0, 0.0, 0.0, 0.0]
+        motors_consigns = [0.0, 0.0, 0.0, 0.0]
+        software = Software2026(software_config, motors_speeds, motors_consigns, num_motors=4)
+
+        return SoftwareResources(software=software, software_config=software_config, motors_speeds=motors_speeds, motors_consigns=motors_consigns)
 
     @override
     def assemble(self, sim_spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -40,7 +56,7 @@ class Robot2026(RobotModelBase):
     @staticmethod
     def _attach_to_scene(sim_spec: mujoco.MjSpec, robot_spec: mujoco.MjSpec) -> None:
         """Attache le robot à la scène, avec un préfixe de noms et un joint libre sur le châssis"""
-        frame = sim_spec.worldbody.add_frame(pos=[0, 0, 0.05], quat=[1, 0, 0, 0])
+        frame = sim_spec.worldbody.add_frame(pos=[0, 0, 0.2], quat=[1, 0, 0, 0])
         sim_spec.attach(robot_spec, frame=frame, prefix="robot/")
         sim_spec.body("robot/base_link").add_freejoint()  # châssis libre de bouger sur le sol
 
@@ -111,7 +127,7 @@ class Robot2026(RobotModelBase):
             target=wheel_joint.name,
             gaintype=mujoco.mjtGain.mjGAIN_FIXED,
             dyntype=mujoco.mjtDyn.mjDYN_NONE,
-            ctrlrange=[-1.0, 1.0],
+            ctrlrange=[-255.0, 255.0],
             gear=(max_torque, 0, 0, 0, 0, 0),
         )
 

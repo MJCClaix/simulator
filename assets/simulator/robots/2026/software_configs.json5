@@ -1,0 +1,14 @@
+{
+  "max_command": 255,
+  "max_motor_consign": 255,
+  "wifi": {
+    "ip": "0.0.0.0",
+    "port": 80,
+    "protocol": {
+      "frame_size": 12,
+      "sync1": 0xAA,
+      "sync2": 0x55,
+      "device_id": 0x52
+    }
+  }
+}

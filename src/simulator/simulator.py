@@ -22,6 +22,7 @@ from simulator.paths import (
     textures_folder_path,
 )
 from simulator.robots.robot_2026.robot2026 import Robot2026
+from simulator.robots.softwares_base.software import SoftwareResources
 from simulator.scenes.scene_model import SceneModel
 from simulator.specs.robot_specs import RobotSpecs
 from simulator.specs.scene_parameters import SceneParameters
@@ -71,7 +72,7 @@ def configure_collisions(model: mujoco.MjModel):
             model.geom_group[geom_id] = 3
 
 
-def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujoco.MjModel, mujoco.MjData]:
+def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujoco.MjModel, mujoco.MjData, SoftwareResources]:
     sim_spec = mujoco.MjSpec()
 
     sim_spec.visual.quality.shadowsize = VIEWER_SHADOW_SIZE
@@ -79,12 +80,13 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
 
     scene = SceneModel(sim_spec, simulator_resources.scene_parameters, textures_folder_path)
     robot = Robot2026(robot_urdf_path, simulator_resources.robot_specs)
+    software_resources = robot.get_software()
 
     scene.add_robot(robot)
 
     sim_model, sim_data = scene.compile()
 
-    return sim_model, sim_data
+    return sim_model, sim_data, software_resources
 
 
 def build_noise_bank(count: int, height: int, width: int) -> np.ndarray:
@@ -111,11 +113,11 @@ def add_blur(image: np.ndarray) -> np.ndarray:
     return cv2.GaussianBlur(image, (3, 3), sigmaX=BLUR_SIGMA)
 
 
-def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData]:
+def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData, SoftwareResources]:
     """ Charge les ressources, construit le modèle MuJoCo et applique la configuration des collisions"""
-    model, data = build_simulator_model(load_resources())
+    model, data, software_resources = build_simulator_model(load_resources())
     configure_collisions(model)
-    return model, data
+    return model, data, software_resources
 
 
 def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop_event: MpEvent) -> None:
@@ -125,7 +127,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
     sous verrou, puis le rendu se fait hors verrou pour ne pas bloquer la physique.
     Le renderer et la caméra softcam sont créés et utilisés uniquement dans ce processus (contexte graphique lié au processus).
     """
-    sim_model, _ = prepare_simulator()
+    sim_model, _, _ = prepare_simulator()
     renderer = CameraRenderer(sim_model, "camera", CAMERA_WIDTH, CAMERA_HEIGHT)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
     period = 1 / CAMERA_FPS
@@ -172,7 +174,7 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
 
 
 def main():
-    sim_model, sim_data = prepare_simulator()
+    sim_model, sim_data, software_resources = prepare_simulator()
 
     state_size = mujoco.mj_stateSize(sim_model, STATE_SIGNATURE)
     shared_memory_block = shared_memory.SharedMemory(create=True, size=state_size * np.dtype(np.float64).itemsize)
@@ -188,6 +190,9 @@ def main():
         daemon=True,
     )
 
+    software_resources.software.init()
+    software_resources.software.start()
+
     # État initial publié avant le démarrage du processus caméra
     mujoco.mj_getState(sim_model, sim_data, shared_state, STATE_SIGNATURE)
 
@@ -197,18 +202,14 @@ def main():
     try:
         with mujoco.viewer.launch_passive(sim_model, sim_data) as viewer:
             camera_process.start()
-            start_time = time.time()
 
             while viewer.is_running():
 
                 step_start = time.time()
 
                 with lock:
-                    if start_time + 2 < time.time():
-                        sim_data.ctrl[0] = -0.5
-                        sim_data.ctrl[1] = 0.5
-                        sim_data.ctrl[2] = 0.5
-                        sim_data.ctrl[3] = -0.5
+                    for i, consign in enumerate(software_resources.motors_consigns):
+                        sim_data.ctrl[i] = consign / 255
 
                     # Simulation physique puis publication de l'état pour le processus caméra
                     # noinspection PyArgumentList
