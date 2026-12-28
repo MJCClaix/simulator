@@ -1,7 +1,7 @@
 [project]
-name = "robot-autonome"
+name = "simulator"
 version = "0.1.0"
-description = "Système de pilotage du robot du club de robotique de claix pour la participation a Erobot senior."
+description = "Simulateur 3D (MuJoCo) du robot du club de robotique de Claix."
 requires-python = ">=3.13"
 authors = [
     { name = "Fort Timéo", email = "fort.timeo38@gmail.com" }
@@ -9,27 +9,15 @@ authors = [
 
 dependencies = [
     "pydantic>=2.13.4,<3.0.0",
-    "pyyaml>=6.0.3,<7.0.0",
-    "pyserial>=3.5,<4.0",
     "numba>=0.65.1,<1.0.0",
-    "redis>=7.4.0,<8.0.0",
-    "colorama>=0.4.6,<1.0.0",
-    "pygments>=2.20.0,<3.0.0",
-    "bleak>=3.0.2,<4.0.0",
-    "loguru>=0.7.3",
-    "smbus2>=0.6.1",
     "ruff>=0.15.20",
     "black>=26.5.1",
-    "cadquery-ocp>=8.0.1.1.0",
     "mujoco>=4.0.1,<4.1.0",
     "opencv-python>=5.1.0.95",
     "softcam-windows; sys_platform == 'win32' and python_version == '3.14'",
     "simple-pid>=2.0.1",
     "json5>=0.17.3",
 ]
-
-[project.scripts]
-robot-autonome = "src.main:main"
 
 # uv : projet applicatif
 [tool.uv]

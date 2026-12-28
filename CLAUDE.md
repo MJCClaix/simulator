@@ -9,13 +9,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Python 3.13 autonomous robot control system for a robotics club. Supports both a Pygame-based simulator and real hardware via serial/I2C. Uses UV as the package manager.
+Standalone 3D simulator (MuJoCo) of the robot of a robotics club. It reproduces the physics of the robot, its embedded software (TCP commands) and its camera (softcam virtual camera, Windows and Python 3.14 only). Uses UV as the package manager.
 
 ## Commands
 
 ```bash
-# Run the project
-uv run robot-autonome
+# Run the simulator (PowerShell, from src/)
+uv run python -m simulator.simulator
 
 # Type-check
 uv run mypy src/
@@ -95,58 +95,33 @@ Agents are parallelizable or perform subtasks completely different from the main
 
 ## Architecture
 
-The system runs three coordinated processes managed by `main.py`:
+Entry point: `src/simulator/simulator.py` (`main()`). Imports are rooted at `src/` (`from simulator.xxx import ...`), so `src/` must be on the Python path.
 
-1. **Trajectory Calculator** (`trajectoryCalculator.py`) — Computes movement commands to reach a target position. Uses Numba JIT-compiled core math for performance. Reads robot pose from Redis, writes timed command buffers (forward/translate/rotate axes).
+The simulator runs:
 
-2. **RC Control** (`rcControl.py`) — Executes commands on either the simulator or hardware. Writes updated robot position back to Redis, closing the control loop.
+1. **Main process** — builds the MuJoCo model, steps the physics, applies the motor consigns to the actuators and updates the 3D viewer.
+2. **Robot software thread** (`SoftwareBase`) — reproduces the Arduino firmware of the real robot: receives command frames over a TCP server, sends ACKs and computes the motor consigns.
+3. **Camera process** (`camera_process_main`, `spawn` context) — rebuilds the model, renders the camera with MJRF (Filament, OpenGL), adds noise and blur, and publishes the images to the softcam virtual camera.
 
-3. **Logger process** — Aggregates log messages from all processes via a multiprocessing Queue.
-
-**Data flow**: Target position → Trajectory Calculator → `AllCommandBuffers` → RC Control → Robot/Simulator → Redis (pose) → Trajectory Calculator
-
-### IPC & Shared State
-
-`main.py` creates shared structures via `mp.Manager()`:
-- `DictProxy` for robot pose (Redis-backed too)
-- `Queue` for log messages
-- `Lock` for synchronization
-
-Redis also serves as a secondary pose store for cross-process access.
-
-### Environment Abstraction
-
-`EnvHandler` enum (in `utils/utils.py`) switches behavior across three modes:
-- **SIM** — Pygame simulator (`simulateur.py`)
-- **SERIAL** — Real hardware via pyserial
-- **I2C** — Not yet implemented
-
-Handlers use Python `singledispatch` for polymorphic dispatch: `TargetHandler`, `RobotPosHandler`, `ControlHandler` each have environment-specific implementations.
+**Data flow**: TCP client → robot software → motor consigns → MuJoCo physics → shared memory (physics state, protected by a lock) → camera process → softcam
 
 ### Key Files
 
 | File | Role |
 |------|------|
-| `main.py` | Entry point; spawns and coordinates the three processes |
-| `simulateur.py` | Pygame simulator with physics and rendering |
-| `trajectoryCalculator.py` | Trajectory generation with Numba JIT |
-| `rcControl.py` | Command execution layer |
-| `utils/utils.py` | Core dataclasses, logging, polymorphic handlers, Redis integration |
-| `utils/config_manager.py` | Pydantic-validated YAML config loader |
-| `config.yml` | Runtime config (Redis, serial port, sim window, physics coefficients) |
+| `src/simulator/simulator.py` | Entry point, physics loop, camera process |
+| `src/simulator/camera_renderer.py` | Off-screen camera rendering (MJRF) |
+| `src/simulator/paths.py` | Paths to the assets |
+| `src/simulator/scenes/scene_model.py` | Scene: table, borders, light, camera |
+| `src/simulator/robots/robot_model.py` | Base class of the robots |
+| `src/simulator/robots/robot_2026/` | 2026 robot: model assembly and motor mixing |
+| `src/simulator/robots/softwares_base/` | Base of the robot software, its configuration and WiFi driver |
+| `src/simulator/specs/` | Pydantic models of the robot specs and scene parameters |
 
-### Core Data Structures
+### Configuration (`assets/simulator/`)
 
-Defined in `utils/utils.py`, all frozen dataclasses:
-
-```python
-Position(x, y, direction)
-Command(forward, translate, rotate)
-CommandBufferItem(finish_time, command)
-AllCommandBuffers(forward, translate, rotate)
-Observation(robot_position, target_point)
-```
-
-### Configuration (`config.yml`)
-
-Key sections: `redis`, `serial`, `sim` (window size, tick rate, start position), `movement_coeff` (physics coefficients per axis), `inertie_factor` (damping), `utils.logger`, `others` (position buffer length).
+- `robots/2026/robot.urdf` — robot model (meshes in `meshes/`)
+- `robots/2026/specs.json` — motor and wheel specs
+- `robots/2026/software_configs.json5` — robot software configuration (network, protocol, limits)
+- `scenes/2027/params.json` — table dimensions
+- `textures/` — table, wood and ArUco textures
