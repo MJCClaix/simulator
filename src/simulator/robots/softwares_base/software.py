@@ -55,6 +55,11 @@ class SoftwareBase(Thread, ABC):
             command_y = max(min(command_y, self.config.max_command), -self.config.max_command)
             command_rotation = max(min(command_rotation, self.config.max_command), -self.config.max_command)
 
+            scale = self.config.max_motor_speed / self.config.max_command
+            command_x *= scale
+            command_y *= scale
+            command_rotation *= scale
+
             motors_consigns = self.calculate_motor_consigns(command_x, command_y, command_rotation)
 
             for pid, consign in zip(self.pids, motors_consigns):

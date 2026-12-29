@@ -9,8 +9,8 @@ class Software2026(SoftwareBase):
         motor4_consign = -command_x + command_y + command_rotation
 
         max_motor_consign = max(abs(motor1_consign), abs(motor2_consign), abs(motor3_consign), abs(motor4_consign))
-        if max_motor_consign > self.config.max_motor_consign:
-            correction = self.config.max_motor_consign / max_motor_consign
+        if max_motor_consign > self.config.max_motor_speed:
+            correction = self.config.max_motor_speed / max_motor_consign
             motor1_consign *= correction
             motor2_consign *= correction
             motor3_consign *= correction

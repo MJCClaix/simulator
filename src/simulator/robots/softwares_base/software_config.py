@@ -16,4 +16,4 @@ class WifiSoftwareConfig(BaseModel):
 class SoftwareConfig(BaseModel):
     wifi: WifiSoftwareConfig
     max_command: int
-    max_motor_consign: int
+    max_motor_speed: int

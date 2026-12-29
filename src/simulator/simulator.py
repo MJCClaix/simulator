@@ -209,7 +209,7 @@ def main():
 
                 with lock:
                     for i, consign in enumerate(software_resources.motors_consigns):
-                        sim_data.ctrl[i] = consign / 255
+                        sim_data.ctrl[i] = consign / software_resources.software_config.max_motor_speed
 
                     # Simulation physique puis publication de l'état pour le processus caméra
                     # noinspection PyArgumentList
