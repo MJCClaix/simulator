@@ -24,7 +24,7 @@ class SoftwareBase(Thread, ABC):
 
         self.wifi_driver = WifiDriverSoftware(self.config.wifi)
 
-        self.pids = (PID(Kp=5, Ki=20, Kd=0, sample_time=0.02, output_limits=(0, 255)),) * num_motors
+        self.pids = tuple(PID(Kp=5, Ki=20, Kd=0, sample_time=0.02, output_limits=(0, 255)) for _ in range(num_motors))
 
         self.motors_consigns = motors_consigns
         self.motors_speeds = motors_speeds
