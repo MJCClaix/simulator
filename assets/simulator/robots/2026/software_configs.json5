@@ -1,6 +1,6 @@
 {
   "max_command": 255,
-  "max_motor_speed": 115,
+  "max_motor_speed": 115,  // tours/s, côté moteur (avant le réducteur)
   "wifi": {
     "ip": "0.0.0.0",
     "port": 80,

@@ -5,7 +5,7 @@ from pydantic import BaseModel, field_validator
 
 class RobotMotorSpecs(BaseModel):
     locking_torque: float
-    no_load_speed: float
+    no_load_speed: float  # tr/min dans specs.json, converti en rad/s, côté roue (après le réducteur)
     reduction_ratio: float
     base_rotor_inertia: float
     dead_zone: float
