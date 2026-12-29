@@ -29,10 +29,18 @@ class Robot2026(RobotModelBase):
             software_config = SoftwareConfig(**json5.load(f))
 
         motors_speeds = [0.0, 0.0, 0.0, 0.0]
-        motors_consigns = [0.0, 0.0, 0.0, 0.0]
-        software = Software2026(software_config, motors_speeds, motors_consigns, num_motors=4)
+        motors_commands = [0.0, 0.0, 0.0, 0.0]
+        sim_clock = [0.0]
+        software = Software2026(software_config, motors_speeds, motors_commands, sim_clock, num_motors=4)
 
-        return SoftwareResources(software=software, software_config=software_config, motors_speeds=motors_speeds, motors_consigns=motors_consigns)
+        return SoftwareResources(
+            software=software,
+            software_config=software_config,
+            reduction_ratio=self.robot_specs.motors.reduction_ratio,
+            motors_speeds=motors_speeds,
+            motors_commands=motors_commands,
+            sim_clock=sim_clock,
+        )
 
     @override
     def assemble(self, sim_spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -127,7 +135,7 @@ class Robot2026(RobotModelBase):
             target=wheel_joint.name,
             gaintype=mujoco.mjtGain.mjGAIN_FIXED,
             dyntype=mujoco.mjtDyn.mjDYN_NONE,
-            ctrlrange=[-255.0, 255.0],
+            ctrlrange=[-1.0, 1.0],
             gear=(max_torque, 0, 0, 0, 0, 0),
         )
 

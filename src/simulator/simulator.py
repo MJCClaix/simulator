@@ -7,6 +7,7 @@ from multiprocessing.synchronize import Event as MpEvent
 from multiprocessing.synchronize import Lock as MpLock
 
 import cv2
+import math
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -208,12 +209,19 @@ def main():
                 step_start = time.time()
 
                 with lock:
-                    for i, consign in enumerate(software_resources.motors_consigns):
-                        sim_data.ctrl[i] = consign / software_resources.software_config.max_motor_speed
+                    for i in range(len(software_resources.motors_speeds)):
+                        # Vitesse du joint de la roue (rad/s), convertie en tours/s moteur comme le codeur du robot
+                        joint_id = sim_model.actuator_trnid[i, 0]
+                        wheel_speed = sim_data.qvel[sim_model.jnt_dofadr[joint_id]]
+                        software_resources.motors_speeds[i] = wheel_speed * software_resources.reduction_ratio / (2 * math.pi)
+
+                    for i, command in enumerate(software_resources.motors_commands):
+                        sim_data.ctrl[i] = command / 255  # PWM signé -> fraction du couple max (-1 à 1)
 
                     # Simulation physique puis publication de l'état pour le processus caméra
                     # noinspection PyArgumentList
                     mujoco.mj_step(sim_model, sim_data)
+                    software_resources.sim_clock[0] += sim_model.opt.timestep
                     mujoco.mj_getState(sim_model, sim_data, shared_state, STATE_SIGNATURE)
 
                 # Synchronisation du viewer 3D, limitée à VIEWER_FPS

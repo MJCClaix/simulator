@@ -29,6 +29,7 @@ class WifiDriverSoftware:
         if self.wifi_client is not None:
             self.wifi_client.close()
             self.wifi_client = None
+        self.frame.clear()  # une trame incomplète ne doit pas polluer le client suivant
 
     @staticmethod
     def _consume_frame(frame: bytearray, count: int) -> bytearray:
