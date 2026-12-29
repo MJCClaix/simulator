@@ -1,18 +1,15 @@
 import json
 import multiprocessing as mp
-import random
 import time
 from multiprocessing import shared_memory
 from multiprocessing.synchronize import Event as MpEvent
 from multiprocessing.synchronize import Lock as MpLock
 
-import cv2
 import math
 import mujoco
 import mujoco.viewer
 import numpy as np
 import softcam
-from numba import njit, prange
 from pydantic.dataclasses import dataclass
 
 from simulator.camera_renderer import CameraRenderer, configure_filament
@@ -37,11 +34,6 @@ VIEWER_FPS = 30
 VIEWER_SHADOW_SIZE = 1024
 # Composantes de l'état physique partagées entre le processus principal et le processus caméra
 STATE_SIGNATURE = int(mujoco.mjtState.mjSTATE_FULLPHYSICS)
-# Écart-type du bruit de la caméra (niveaux 0-255) et nombre de motifs de bruit pré-générés
-NOISE_SIGMA = 4.0
-NOISE_BANK_SIZE = 16
-# Écart-type du flou de la caméra, en pixels
-BLUR_SIGMA = 0.5
 
 
 @dataclass
@@ -90,30 +82,6 @@ def build_simulator_model(simulator_resources: SimulatorResources) -> tuple[mujo
     return sim_model, sim_data, software_resources
 
 
-def build_noise_bank(count: int, height: int, width: int) -> np.ndarray:
-    """Pré-génère `count` motifs de bruit gaussien en int16, avec un tirage par bloc 2x2 partagé entre les canaux."""
-    blocks_h = (height + 1) // 2
-    blocks_w = (width + 1) // 2
-    return np.rint(np.random.normal(0.0, NOISE_SIGMA, size=(count, blocks_h, blocks_w))).astype(np.int16)
-
-
-@njit(parallel=True, cache=True)
-def _noisy_bgr_kernel(image_rgba: np.ndarray, noise_bank: np.ndarray, noise_index: int, output: np.ndarray) -> None:
-    """Convertit RGBA en BGR et ajoute le bruit pré-généré en parallèle (prange), dans `output` sans tableau temporaire"""
-    height, width, channels = output.shape
-    noise = noise_bank[noise_index]
-    for y in prange(height):
-        for x in range(width):
-            n = noise[y // 2, x // 2]
-            for c in range(channels):
-                value = np.int16(image_rgba[y, x, channels - 1 - c]) + n
-                output[y, x, c] = min(max(value, 0), 255)
-
-
-def add_blur(image: np.ndarray) -> np.ndarray:
-    return cv2.GaussianBlur(image, (3, 3), sigmaX=BLUR_SIGMA)
-
-
 def prepare_simulator() -> tuple[mujoco.MjModel, mujoco.MjData, SoftwareResources]:
     """ Charge les ressources, construit le modèle MuJoCo et applique la configuration des collisions"""
     model, data, software_resources = build_simulator_model(load_resources())
@@ -131,20 +99,14 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
     sim_model, _, _ = prepare_simulator()
     renderer = CameraRenderer(sim_model, "camera", CAMERA_WIDTH, CAMERA_HEIGHT)
     camera = softcam.camera(CAMERA_WIDTH, CAMERA_HEIGHT, CAMERA_FPS)
-    period = 1 / CAMERA_FPS
     snapshot = mujoco.MjData(sim_model)
     local_state = np.empty(state_size, dtype=np.float64)
-
-    noise_bank = build_noise_bank(NOISE_BANK_SIZE, CAMERA_HEIGHT, CAMERA_WIDTH)
-    noisy_bgr = np.empty((CAMERA_HEIGHT, CAMERA_WIDTH, 3), dtype=np.uint8)
 
     shared_memory_block = shared_memory.SharedMemory(name=state_shm_name)
     shared_state = np.ndarray((state_size,), dtype=np.float64, buffer=shared_memory_block.buf)
 
     try:
         while not stop_event.is_set():
-            frame_start = time.perf_counter()
-
             with lock:
                 np.copyto(local_state, shared_state)
 
@@ -153,18 +115,8 @@ def camera_process_main(state_shm_name: str, state_size: int, lock: MpLock, stop
             mujoco.mj_kinematics(sim_model, snapshot)
             mujoco.mj_camlight(sim_model, snapshot)
 
-            image = renderer.render(snapshot)
-
-            # softcam attend une image BGR de la taille exacte de la caméra
-            # noinspection PyTypeChecker
-            _noisy_bgr_kernel(image, noise_bank, random.randint(0, NOISE_BANK_SIZE - 1), noisy_bgr)
-            blurred_image = add_blur(noisy_bgr)
-            camera.send_frame(blurred_image)
-
-            # Attente jusqu'à la prochaine image, interrompue immédiatement si on demande l'arrêt
-            remaining = period - (time.perf_counter() - frame_start)
-            if remaining > 0:
-                stop_event.wait(remaining)
+            # Image BGR avec les effets de caméra. send_frame attend lui-même pour respecter CAMERA_FPS
+            camera.send_frame(renderer.render(snapshot))
 
     finally:
         # La vue numpy doit être libérée avant de fermer la mémoire partagée

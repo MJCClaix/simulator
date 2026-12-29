@@ -2,9 +2,19 @@ from pathlib import Path
 
 import mujoco
 import mujoco.viewer
+import mujoco_robot_devices as devices
 
 from simulator.robots.robot_model import RobotModelBase
 from simulator.specs.scene_parameters import SceneParameters
+
+# Effets de la caméra (mujoco_robot_devices), appliqués pendant le rendu
+CAMERA_EFFECTS = {
+    "channel_order": "bgr",  # format attendu par softcam
+    "lens_blur": 0.5,  # écart-type du flou, en pixels
+    # Bruit presque constant, d'écart-type 255 * read_noise / full_well, soit environ 10 niveaux sur 255
+    "full_well": 1_000_000,
+    "read_noise": 39_200,  # à augmenter pour plus de bruit
+}
 
 
 class SceneModel:
@@ -94,6 +104,7 @@ class SceneModel:
             euler=[-25, 0, 180],
             fovy=88.51
         )
+        devices.add_camera_effects(self.sim_spec, "camera", **CAMERA_EFFECTS)
 
     def add_robot(self, robot: RobotModelBase) -> None:
         """Injecte le robot dans le monde de la scène"""

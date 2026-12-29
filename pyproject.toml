@@ -9,11 +9,10 @@ authors = [
 
 dependencies = [
     "pydantic>=2.13.4,<3.0.0",
-    "numba>=0.65.1,<1.0.0",
     "numpy>=2.5.5,<3.0.0",
     "mujoco>=4.0.1,<4.1.0",
-    "opencv-python>=5.1.0.95",
     "softcam-windows; sys_platform == 'win32' and python_version == '3.14'",
+    "mujoco-robot-devices; sys_platform == 'win32'",
     "simple-pid>=2.0.1",
     "json5>=0.17.3",
 ]
@@ -24,6 +23,7 @@ package = false
 
 [tool.uv.sources]
 softcam-windows = { url = "https://github.com/MJCClaix/robot-binaries/releases/download/v0.2.0/softcam_windows-0.2.0-cp314-cp314-win_amd64.whl" }
+mujoco-robot-devices = { url = "https://github.com/supertimeo/mujoco-robot-devices/releases/download/v0.2.0/mujoco_robot_devices-0.2.0-py3-none-win_amd64.whl" }
 
 [dependency-groups]
 dev = [

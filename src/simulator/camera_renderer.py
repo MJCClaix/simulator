@@ -1,11 +1,7 @@
 import mujoco
-
-# noinspection PyUnresolvedReferences
-import mujoco.studio.window  # enregistre les ressources Filament, requis avant de créer le contexte
 import numpy as np
 from mujoco import mjrf
-from mujoco.rendering.filament.model_scene import ModelScene
-from mujoco.rendering.filament.renderer import Renderer, View
+from mujoco_robot_devices.rendering import ModelScene, Renderer, View
 
 # Éclairage par la seule lumière de plafond : la lumière ambiante écrasait le relief du robot
 CEILING_LIGHT_INTENSITY = 2_700_000.0
@@ -27,7 +23,8 @@ class CameraRenderer:
     """Rendu hors écran d'une caméra du modèle avec MJRF (Filament), réglé pour la vitesse
 
     Les ombres, reflets, ciel, brume, lumière de caméra et post-traitement sont désactivés. L'anticrénelage suit
-    le réglage visual.quality.offsamples du modèle. La lecture en RGBA est nettement plus rapide qu'en RGB.
+    le réglage visual.quality.offsamples du modèle. Les effets de caméra (bruit, flou, ordre BGR)
+    déclarés dans la scène sont appliqués par mujoco_robot_devices.
     Le contexte graphique est lié au thread qui crée l'objet.
     """
 
@@ -44,9 +41,9 @@ class CameraRenderer:
 
         # Vulkan est absent des paquets MuJoCo pour Windows : OpenGL est demandé explicitement
         context = mjrf.Context(mjrf.ContextConfig(graphics_api=mjrf.GraphicsApi.GRAPHICS_API_OPENGL))
-        self._image = np.zeros((height, width, 4), dtype=np.uint8)
+        self._image = np.zeros((height, width, 3), dtype=np.uint8)
         self._renderer = Renderer(context)
-        self._renderer.target("image", self._image, mjrf.PixelFormat.PIXEL_FORMAT_RGBA8)
+        self._renderer.target("image", self._image, mjrf.PixelFormat.PIXEL_FORMAT_RGB8)
         self._model_scene = ModelScene(context, model, self._renderer.scene("scene"))
         self._view = View(
             scene="scene",
@@ -60,7 +57,7 @@ class CameraRenderer:
         )
 
     def render(self, data: mujoco.MjData) -> np.ndarray:
-        """Rend la caméra et renvoie l'image RGBA (tampon interne, réécrit à chaque appel)"""
+        """Rend la caméra et renvoie l'image BGR (tampon interne, réécrit à chaque appel)"""
         self._model_scene.update(data)
         self._view.camera = mujoco.mjv_camera2GLCamera(self._model, data, self._camera)
         self._renderer.render([self._view])
