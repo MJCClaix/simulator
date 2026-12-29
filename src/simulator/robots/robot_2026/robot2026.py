@@ -76,6 +76,7 @@ class Robot2026(RobotModelBase):
             type=mujoco.mjtGeom.mjGEOM_BOX,
             size=[0.035, 0.035, 0.00001],
             pos=[0, 0, ROBOT_HEIGHT],
+            quat=[0, 0, 0, 1],  # rotation de 180° autour de z
             material="aruco_marker_material",
             group=1,  # visible (groupe des visuels)
             contype=0,
