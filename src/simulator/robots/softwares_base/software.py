@@ -63,7 +63,7 @@ class SoftwareBase(Thread, ABC):
                 command_y = max(min(command_y, self.config.max_command), -self.config.max_command)
                 command_rotation = max(min(command_rotation, self.config.max_command), -self.config.max_command)
 
-                # Mise à l'échelle : commande (±max_command) -> vitesse moteur (tours/s)
+                # Mise à l'échelle : commande (±max_command) → vitesse motrice (tours/s)
                 scale = self.config.max_motor_speed / self.config.max_command
                 command_x *= scale
                 command_y *= scale
@@ -85,4 +85,4 @@ class SoftwareBase(Thread, ABC):
             else:
                 # Le PID régule la vitesse sans son signe, le sens est ajouté à la commande
                 pid.setpoint = abs(consign)
-                self.motors_commands[i] = math.copysign(pid(abs(self.motors_speeds[i])), consign)
+                self.motors_commands[i] = math.copysign(pid(abs(self.motors_speeds[i])) or 0, consign)
