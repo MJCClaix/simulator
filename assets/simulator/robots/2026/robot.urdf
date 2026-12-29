@@ -957,7 +957,7 @@
   <joint name="R_volution_5" type="continuous">
     <parent link="base_link"/>
     <child link="wheel1_hub"/>
-    <origin xyz="0.130000 0.109800 0.030000" rpy="-1.570796 0.000000 0.000000"/>
+    <origin xyz="-0.130000 0.109800 0.030000" rpy="-1.570796 0.000000 0.000000"/>
     <axis xyz="0.000000 0.000000 1.000000"/>
     <limit effort="100.0" velocity="1.00"/>
   </joint>
@@ -965,7 +965,7 @@
   <joint name="R_volution_6" type="continuous">
     <parent link="base_link"/>
     <child link="wheel1_hub_2"/>
-    <origin xyz="-0.130000 -0.109800 0.030000" rpy="1.570796 0.000000 0.000000"/>
+    <origin xyz="0.130000 -0.109800 0.030000" rpy="1.570796 0.000000 0.000000"/>
     <axis xyz="0.000000 0.000000 1.000000"/>
     <limit effort="100.0" velocity="1.00"/>
   </joint>
@@ -973,7 +973,7 @@
   <joint name="R_volution_7" type="continuous">
     <parent link="base_link"/>
     <child link="wheel2_hub"/>
-    <origin xyz="-0.130000 0.109800 0.030000" rpy="-1.570796 0.000000 0.000000"/>
+    <origin xyz="0.130000 0.109800 0.030000" rpy="-1.570796 0.000000 0.000000"/>
     <axis xyz="0.000000 0.000000 1.000000"/>
     <limit effort="100.0" velocity="1.00"/>
   </joint>
@@ -981,7 +981,7 @@
   <joint name="R_volution_8" type="continuous">
     <parent link="base_link"/>
     <child link="wheel2_hub_2"/>
-    <origin xyz="0.130000 -0.109800 0.030000" rpy="1.570796 0.000000 0.000000"/>
+    <origin xyz="-0.130000 -0.109800 0.030000" rpy="1.570796 0.000000 0.000000"/>
     <axis xyz="0.000000 0.000000 1.000000"/>
     <limit effort="100.0" velocity="1.00"/>
   </joint>
