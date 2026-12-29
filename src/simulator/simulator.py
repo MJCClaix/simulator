@@ -5,7 +5,6 @@ from multiprocessing import shared_memory
 from multiprocessing.synchronize import Event as MpEvent
 from multiprocessing.synchronize import Lock as MpLock
 
-import math
 import mujoco
 import mujoco.viewer
 import numpy as np
@@ -144,6 +143,7 @@ def main():
     )
 
     software_resources.software.init()
+    software_resources.software.attach_encoders(sim_data)
     software_resources.software.start()
 
     # État initial publié avant le démarrage du processus caméra
@@ -161,14 +161,8 @@ def main():
                 step_start = time.time()
 
                 with lock:
-                    for i in range(len(software_resources.motors_speeds)):
-                        # Vitesse du joint de la roue (rad/s), convertie en tours/s moteur comme le codeur du robot
-                        joint_id = sim_model.actuator_trnid[i, 0]
-                        wheel_speed = sim_data.qvel[sim_model.jnt_dofadr[joint_id]]
-                        software_resources.motors_speeds[i] = wheel_speed * software_resources.reduction_ratio / (2 * math.pi)
-
                     for i, command in enumerate(software_resources.motors_commands):
-                        sim_data.ctrl[i] = command / 255  # PWM signé -> fraction du couple max (-1 à 1)
+                        sim_data.ctrl[i] = command / 255  # PWM signé → fraction du couple max (-1 à 1)
 
                     # Simulation physique puis publication de l'état pour le processus caméra
                     # noinspection PyArgumentList

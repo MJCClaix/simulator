@@ -5,8 +5,8 @@
     "reduction_ratio": 30,
     "base_rotor_inertia": 1.5e-6,
     "dead_zone": 0.05,
-    "torque_uncertainty": 0.04,
-    "speed_uncertainty": 0.04
+    "tolerance": 0.08,
+    "pulses_per_revolution": 11
   },
 
   "wheels": {

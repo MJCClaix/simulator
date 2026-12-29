@@ -1,11 +1,11 @@
-import math
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from threading import Thread
 
-from simple_pid import PID
+import mujoco
+from mujoco_robot_devices import attach_interrupt
 
+from simulator.robots.softwares_base.motor_regulator import MotorRegulator
 from simulator.robots.softwares_base.software_config import SoftwareConfig
 from simulator.robots.softwares_base.wifi_driver_software import WifiDriverSoftware
 
@@ -16,36 +16,40 @@ class SoftwareResources:
     software_config: SoftwareConfig
     reduction_ratio: float  # tours moteur par tour de roue
     # Listes partagées avec le simulateur : modifier leur contenu, ne jamais les remplacer
-    motors_speeds: list[float]  # vitesses mesurées (tours/s moteur), écrites par le simulateur
     motors_commands: list[float]  # commandes PWM signées (-255 à 255), écrites par le logiciel
     sim_clock: list[float]  # temps simulé (s) dans un seul élément, écrit par le simulateur
 
 
 class SoftwareBase(Thread, ABC):
-    def __init__(self, config: SoftwareConfig, motors_speeds: list[float], motors_commands: list[float], sim_clock: list[float], num_motors: int) -> None:
+    def __init__(self, config: SoftwareConfig, motor_pulses_per_revolution, motors_commands: list[float], sim_clock: list[float]) -> None:
         super().__init__(daemon=True)
         self.config = config
 
         self.wifi_driver = WifiDriverSoftware(self.config.wifi)
 
         # Les PID suivent le temps simulé : la régulation reste juste si la simulation ralentit
-        self.pids = tuple(
-            PID(Kp=5, Ki=20, Kd=0, sample_time=0.02, output_limits=(0, 255), time_fn=lambda: sim_clock[0])
-            for _ in range(num_motors)
+        self.motors_regulators = tuple(
+            MotorRegulator(motor_pulses_per_revolution, sim_clock, motors_commands, i)
+            for i in range(len(motors_commands))
         )
 
         self.motors_commands = motors_commands
-        self.motors_speeds = motors_speeds
 
     def init(self):
         self.wifi_driver.init()
+
+    def attach_encoders(self, sim_data: mujoco.MjData) -> None:
+        """Attache l'on_pulse de chaque boucle de régulation au codeur de son moteur"""
+        # Le régulateur n°i commande sim_data.ctrl[i], donc l'actionneur n°i
+        for motor_id, motor_regulator in enumerate(self.motors_regulators):
+            attach_interrupt(sim_data, motor_id, motor_regulator.on_pulse)
 
     @abstractmethod
     def calculate_motor_consigns(self, command_x: float, command_y: float, command_rotation: float) -> list[float]:
         pass
 
     def run(self):
-        motors_consigns = [0.0] * len(self.pids)  # vitesses voulues (tours/s moteur)
+        motors_consigns = [0.0] * len(self.motors_regulators)  # vitesses voulues (tours/s moteur)
 
         while True:
             try:
@@ -53,7 +57,7 @@ class SoftwareBase(Thread, ABC):
             except OSError:
                 # Client déconnecté : arrêt des moteurs
                 self.wifi_driver.close_client()
-                motors_consigns = [0.0] * len(self.pids)
+                motors_consigns = [0.0] * len(self.motors_regulators)
                 commands = None
 
             if commands is not None:
@@ -72,17 +76,6 @@ class SoftwareBase(Thread, ABC):
                 motors_consigns = self.calculate_motor_consigns(command_x, command_y, command_rotation)
 
             # À chaque tour, même sans nouvelle trame : la dernière consigne reste active
-            self._regulate_motors(motors_consigns)
-            time.sleep(0.001)
-
-    def _regulate_motors(self, motors_consigns: list[float]) -> None:
-        """Calcule la commande PWM signée de chaque moteur à partir de sa consigne et de sa vitesse mesurée"""
-        for i, (pid, consign) in enumerate(zip(self.pids, motors_consigns)):
-            if consign == 0:
-                # Arrêt demandé : commande coupée tout de suite et terme intégral remis à zéro
-                pid.reset()
-                self.motors_commands[i] = 0.0
-            else:
-                # Le PID régule la vitesse sans son signe, le sens est ajouté à la commande
-                pid.setpoint = abs(consign)
-                self.motors_commands[i] = math.copysign(pid(abs(self.motors_speeds[i])) or 0, consign)
+            for motor_regulator, consign in zip(self.motors_regulators, motors_consigns):
+                motor_regulator.set_consign(consign)
+                motor_regulator.execute()

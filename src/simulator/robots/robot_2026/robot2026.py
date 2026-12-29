@@ -4,6 +4,7 @@ from typing import override
 
 import json5
 import mujoco
+import mujoco_robot_devices as devices
 
 from simulator.paths import robot_software_configs_path
 from simulator.robots.robot_2026.softwares.software2026 import Software2026
@@ -28,16 +29,14 @@ class Robot2026(RobotModelBase):
         with open(robot_software_configs_path) as f:
             software_config = SoftwareConfig(**json5.load(f))
 
-        motors_speeds = [0.0, 0.0, 0.0, 0.0]
         motors_commands = [0.0, 0.0, 0.0, 0.0]
         sim_clock = [0.0]
-        software = Software2026(software_config, motors_speeds, motors_commands, sim_clock, num_motors=4)
+        software = Software2026(software_config, self.robot_specs.motors.pulses_per_revolution, motors_commands, sim_clock)
 
         return SoftwareResources(
             software=software,
             software_config=software_config,
             reduction_ratio=self.robot_specs.motors.reduction_ratio,
-            motors_speeds=motors_speeds,
             motors_commands=motors_commands,
             sim_clock=sim_clock,
         )
@@ -117,27 +116,23 @@ class Robot2026(RobotModelBase):
             self._configure_roller_friction(hub)
 
     def _configure_motor(self, sim_spec: mujoco.MjSpec, hub_name: str, hub: mujoco.MjsBody) -> None:
-        """Paramètre le moteur d'une roue : tirages aléatoires propres à chaque moteur"""
+        """Ajoute le moteur DC d'une roue, avec un écart de fabrication propre à chaque moteur"""
         motors = self.robot_specs.motors
-        armature = motors.base_rotor_inertia * motors.reduction_ratio ** 2
-
-        max_torque = self.rng.gauss(motors.locking_torque, motors.locking_torque * motors.torque_uncertainty)
-        max_speed = self.rng.gauss(motors.no_load_speed, motors.no_load_speed * motors.speed_uncertainty)
-        damping = max_torque / max_speed
-        frictionloss = max_torque * motors.dead_zone
 
         wheel_joint = hub.first_joint()  # le URDF définit déjà le joint de la roue
-        wheel_joint.damping = [damping, 0, 0]
-        wheel_joint.armature = armature
-        wheel_joint.frictionloss = frictionloss
-        sim_spec.add_actuator(
+        wheel_joint.armature = motors.base_rotor_inertia * motors.reduction_ratio ** 2
+        wheel_joint.frictionloss = motors.locking_torque * motors.dead_zone
+        # La baisse de couple avec la vitesse est calculée par le moteur : pas de damping sur le joint
+        devices.add_dc_encoder(
+            sim_spec,
             name=f"robot/{hub_name}_cmd",
-            trntype=mujoco.mjtTrn.mjTRN_JOINT,
-            target=wheel_joint.name,
-            gaintype=mujoco.mjtGain.mjGAIN_FIXED,
-            dyntype=mujoco.mjtDyn.mjDYN_NONE,
-            ctrlrange=[-1.0, 1.0],
-            gear=(max_torque, 0, 0, 0, 0, 0),
+            joint=wheel_joint.name,
+            stall_torque=motors.locking_torque,
+            no_load_rpm=motors.no_load_speed,
+            tolerance=motors.tolerance,
+            seed=self.rng.randrange(2 ** 31),
+            pulses_per_revolution=motors.pulses_per_revolution,
+            encoder_ratio=motors.reduction_ratio,  # codeur sur l'arbre moteur, avant le réducteur
         )
 
     def _configure_roller_friction(self, hub: mujoco.MjsBody) -> None:
